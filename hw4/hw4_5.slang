@@ -30,6 +30,39 @@ void detect_collision(uint tid : SV_DispatchThreadID,
         return;
     }
     // TODO: HW 4.5. Your code below.
+    float minDist = 1e30;
+    float4 bestPlane = float4(0, 0, 0, 0);
+    float3 curPos = positions[tid];
+    for (uint i = 0; i < num_planes; i++) {
+        float4 curPlane = planes[i];
+        float dist = dot(curPlane.xyz, curPos) - curPlane.w;
+        if (dist < minDist) {
+            minDist = dist;
+            bestPlane = curPlane;
+        }
+    }
+    for (uint i = 0; i < num_spheres; i++) {
+        float4 curSphere = spheres[i];
+        float3 toP = curPos - curSphere.xyz;
+        float lenToP = length(toP);
+        if (lenToP < 1e-6) {
+            continue;
+        }
+        float sphereDist = lenToP - curSphere.w;
+        if (sphereDist < minDist) {
+            minDist = sphereDist;
+            float3 n = toP / lenToP;
+            float3 surfacePoint = curSphere.xyz + curSphere.w * n;
+            float d = dot(n, surfacePoint);
+            bestPlane = float4(n, d);
+        }
+    }
+    if (minDist < contact_margin + collision_distance) {
+        bestPlane.w += collision_distance;
+        contact_planes[tid] = bestPlane;
+    } else {
+        contact_planes[tid] = float4(0, 0, 0, 0);
+    }
 }
 
 [shader("compute")]
@@ -51,6 +84,51 @@ void project_constraints(uint tid : SV_DispatchThreadID,
         return;
     }
     // TODO: HW 4.5. Your code below.
+    if (inv_masses[tid] == 0) {
+        positions_out[tid] = positions_in[tid];
+        return;
+    }
+
+    uint start = row_ptr[tid];
+    uint end = row_ptr[tid + 1];
+    float3 sum = 0;
+    float count = 0;
+    float centerW = inv_masses[tid];
+    for (uint i = start; i < end; i++) {
+        uint neighbor = neighbors[i];
+        float restLen = neighbor_rest[i];
+        float3 d = positions_in[neighbor] - positions_in[tid];
+        float dLen = length(d);
+        if (dLen < 1e-6) {
+            continue;
+        }
+        float3 correction = (centerW / (centerW + inv_masses[neighbor])) * (dLen - restLen) * (d / dLen);
+        sum += correction;
+        count++;
+    }
+    float3 x = 0;
+    if (count > 0) {
+        x = positions_in[tid] + sum / count;
+    } else {
+        x = positions_in[tid];
+    }
+    // contact goes here
+    float4 partContact = contact_planes[tid];
+    if (dot(partContact.xyz, partContact.xyz) > 0) {
+        float signDist = dot(partContact.xyz, x) - partContact.w;
+        float newDist = max(-signDist, 0);
+        x += newDist * partContact.xyz;
+        float3 tanDisplacement = x - old_positions[tid] - dot(x - old_positions[tid], partContact.xyz) * partContact.xyz;
+        float tangentLen = length(tanDisplacement);
+        if (tangentLen <= static_friction * newDist) {
+            x -= tanDisplacement;
+        } else {
+            float3 tanDirection = tanDisplacement / tangentLen;
+            tanDirection = tanDirection * min(kinetic_friction * newDist, tangentLen);
+            x -= tanDirection;
+        }
+    }
+    positions_out[tid] = x;
 }
 
 [shader("compute")]
@@ -66,4 +144,14 @@ void update_velocity(uint tid : SV_DispatchThreadID,
         return;
     }
     // TODO: HW 4.5. Your code below.
+    uint p = tid;
+
+    float3 pOld = old_positions[p];
+    float3 pNew = positions[p];
+
+
+    float3 vNew = (pNew - pOld) / dt;
+    positions[p] = pNew;
+
+    velocities[p] = vNew;
 }

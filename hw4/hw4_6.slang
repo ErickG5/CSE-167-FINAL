@@ -86,4 +86,92 @@ void detect_collision(uint tid : SV_DispatchThreadID,
         return;
     }
     // TODO: HW 4.6. Your code below.
+
+    float minDist = 1e30;
+    float4 bestPlane = float4(0, 0, 0, 0);
+    float3 curPos = positions[tid];
+    for (uint i = 0; i < num_planes; i++) {
+        float4 curPlane = planes[i];
+        float dist = dot(curPlane.xyz, curPos) - curPlane.w;
+        if (dist < minDist) {
+            minDist = dist;
+            bestPlane = curPlane;
+        }
+    }
+    for (uint i = 0; i < num_spheres; i++) {
+        float4 curSphere = spheres[i];
+        float3 toP = curPos - curSphere.xyz;
+        float lenToP = length(toP);
+        if (lenToP < 1e-6) {
+            continue;
+        }
+        float sphereDist = lenToP - curSphere.w;
+        if (sphereDist < minDist) {
+            minDist = sphereDist;
+            float3 n = toP / lenToP;
+            float3 surfacePoint = curSphere.xyz + curSphere.w * n;
+            float d = dot(n, surfacePoint);
+            bestPlane = float4(n, d);
+        }
+    }
+
+
+    float meshMinDist = contact_margin + collision_distance;
+    int bestTri = -1;
+    ClosestPoint bestClosePoint = { float3(0), float3(0) };
+    int idBVH = 0;
+    while (idBVH < int(num_bvh_nodes)) {
+        BVHNode curNode = bvh_nodes[idBVH];
+            float dist = point_aabb_distance(curPos, curNode.bbox_min, curNode.bbox_max);
+            if (dist >= meshMinDist) {
+                idBVH = curNode.next_index;
+            } else if (curNode.is_leaf){
+                for (uint i = curNode.triangle_begin; i < curNode.triangle_end; i++) {
+                    uint3 curTriangle = mesh_triangles[i];
+                    float3 a = mesh_vertices[curTriangle[0]];
+                    float3 b = mesh_vertices[curTriangle[1]];
+                    float3 c = mesh_vertices[curTriangle[2]];
+                    ClosestPoint closestPoint = closest_point_triangle(curPos, a, b, c);
+                    float distTri = length(curPos - closestPoint.position);
+                    if (distTri < meshMinDist) {
+                        meshMinDist = distTri;
+                        bestTri = int(i);
+                        bestClosePoint = closestPoint;
+                    }
+                }
+                idBVH = curNode.next_index;
+            }
+            else {
+                idBVH = idBVH + 1;
+            }
+    }
+
+
+    if (bestTri >= 0 && meshMinDist < contact_margin + collision_distance) {
+        uint3 newMesh = mesh_triangles[bestTri];
+        float3 a = mesh_vertices[newMesh[0]];
+        float3 b = mesh_vertices[newMesh[1]];
+        float3 c = mesh_vertices[newMesh[2]];
+        float3 aNorm = mesh_vertex_normals[newMesh[0]];
+        float3 bNorm = mesh_vertex_normals[newMesh[1]];
+        float3 cNorm = mesh_vertex_normals[newMesh[2]];
+        float3 ng = normalize(cross(b - a, c - a));
+        float3 ns = normalize(bestClosePoint.bary[0] * aNorm + bestClosePoint.bary[1] * bNorm + bestClosePoint.bary[2] * cNorm);
+        if (dot(ng, ns) < 0.0) {
+            ng = -ng;
+        }
+        float d = dot(ng, bestClosePoint.position);
+        float signDist = dot(ng, curPos) - d;
+        if (signDist < minDist) {
+            minDist = signDist;
+            bestPlane = float4(ng, d);
+        }
+    }
+
+    if (minDist < contact_margin + collision_distance) {
+        bestPlane.w += collision_distance;
+        contact_planes[tid] = bestPlane;
+    } else {
+        contact_planes[tid] = float4(0, 0, 0, 0);
+    }
 }

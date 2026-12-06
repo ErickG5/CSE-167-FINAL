@@ -12,11 +12,18 @@ def make_collider_mesh(planes, spheres,
                        collision_mesh=None,
                        plane_size=100.0,
                        sphere_stacks=12,
-                       sphere_slices=24):
+                       sphere_slices=24,
+                       plane_colors=None,
+                       sphere_colors=None):
     """
     Given the plane & sphere & mesh colliders,
     make a mesh out of all of them. Returns a list of
     vertices, normals, and albedos (Kd).
+
+    Optional colors (all default to the original look):
+      plane_colors  -- Px3 array, one RGB per plane
+      sphere_colors -- Sx3 array, one RGB per sphere
+      collision_mesh['triangle_colors'] -- Tx3 array, one RGB per triangle
     """
 
     vertices = []
@@ -31,7 +38,7 @@ def make_collider_mesh(planes, spheres,
     # Plane convention: dot(n, x) = d, with unit n
     # Render infinite collision planes as large finite quads
     if planes is not None:
-        for plane in planes:
+        for plane_index, plane in enumerate(planes):
             n = np.asarray(plane[:3], dtype=np.float32)
             d = float(plane[3])
             length = np.linalg.norm(n)
@@ -51,6 +58,8 @@ def make_collider_mesh(planes, spheres,
             c = center + plane_size * u + plane_size * v
             d = center - plane_size * u + plane_size * v
             gray = np.array([0.2, 0.2, 0.2], dtype=np.float32)
+            if plane_colors is not None:
+                gray = np.asarray(plane_colors[plane_index], dtype=np.float32)
             triangle(a, b, c, n, n, n, gray)
             triangle(a, c, d, n, n, n, gray)
 
@@ -63,10 +72,12 @@ def make_collider_mesh(planes, spheres,
         ], dtype=np.float32)
 
     if spheres is not None:
-        for sphere in spheres:
+        for sphere_index, sphere in enumerate(spheres):
             center = np.asarray(sphere[:3], dtype=np.float32)
             radius = float(sphere[3])
             gray = np.array([0.7, 0.5, 0.5], dtype=np.float32)
+            if sphere_colors is not None:
+                gray = np.asarray(sphere_colors[sphere_index], dtype=np.float32)
             for y in range(sphere_stacks):
                 t0 = np.pi * y / sphere_stacks
                 t1 = np.pi * (y + 1) / sphere_stacks
@@ -92,9 +103,13 @@ def make_collider_mesh(planes, spheres,
         mesh_triangles = collision_mesh['triangles']
         red = np.array([0.7, 0.5, 0.5], dtype=np.float32)
         vns = collision_mesh['vertex_normals']
-        for i, j, k in mesh_triangles:
+        tri_colors = collision_mesh.get('triangle_colors', None)
+        for t, (i, j, k) in enumerate(mesh_triangles):
             a, b, c = mesh_vertices[i], mesh_vertices[j], mesh_vertices[k]
-            triangle(a, b, c, vns[i], vns[j], vns[k], red)
+            color = red
+            if tri_colors is not None:
+                color = np.asarray(tri_colors[t], dtype=np.float32)
+            triangle(a, b, c, vns[i], vns[j], vns[k], color)
 
     return np.array(vertices, dtype=np.float32), \
            np.array(normals, dtype=np.float32), \
@@ -205,7 +220,9 @@ class HW4App:
                 self.device, host_spheres, 'float4')
         static_positions, static_normals, static_albedos = \
             make_collider_mesh(host_planes, host_spheres,
-                scene.get('collision_mesh', None))
+                scene.get('collision_mesh', None),
+                plane_colors=scene.get('plane_colors', None),
+                sphere_colors=scene.get('sphere_colors', None))
         self.num_static_vertices = len(static_positions)
         self.static_positions = None
         self.static_normals = None
@@ -271,12 +288,14 @@ class HW4App:
                      spy.PrimitiveTopology.triangle_list)
             if self.num_triangles > 0 else None)
 
+        bg = scene.get('background_color', (0.2, 0.2, 0.5))
         self.render_pass_desc = spy.RenderPassDesc({
             'color_attachments': [spy.RenderPassColorAttachment({
                 'view': self.color_view,
                 'load_op': spy.LoadOp.clear,
                 'store_op': spy.StoreOp.store,
-                'clear_value': spy.float4(0.2, 0.2, 0.5, 1.0),
+                'clear_value': spy.float4(
+                    float(bg[0]), float(bg[1]), float(bg[2]), 1.0),
             })],
             'depth_stencil_attachment': spy.RenderPassDepthStencilAttachment({
                 'view': self.depth_view,
