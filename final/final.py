@@ -18,7 +18,7 @@ from hw4 import record
 
 def final_lake(args):
     slang_device = spy.create_device()
-    compute_shader = device.load_compute_shader(slang_device, 'hw3/hw3_6.slang')
+    compute_shader = device.load_compute_shader(slang_device, 'final/lake_tracer.slang')
     img = buffer.create_texture_2d(slang_device, args.width, args.height)
 
     bindings, scene, shapes = hw3_scene.upload_scene(
@@ -53,6 +53,7 @@ def final_lake(args):
             t = t % duration
             update_scene(t, bindings, scene, shapes,
                          compute_shader.module, slang_device)
+        bindings['time'] = t
         return bindings
 
     def render(command_encoder, bindings, img):
