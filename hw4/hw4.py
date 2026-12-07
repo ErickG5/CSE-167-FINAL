@@ -123,6 +123,14 @@ def final1(args):
         app.device, scene['positions'].copy(), 'float3')
     scratch_positions = buffer.structured_typed_buffer_from_numpy(
         app.device, scene['positions'].copy(), 'float3')
+    old_velocities = buffer.structured_typed_buffer_from_numpy(
+            app.device, scene['velocities'].copy(), 'float3')
+    scratch_velocities = buffer.structured_typed_buffer_from_numpy(
+        app.device, scene['velocities'].copy(), 'float3')
+    old_density = buffer.structured_typed_buffer_from_numpy(
+            app.device, scene['density'].copy(), 'float3')
+    scratch_density = buffer.structured_typed_buffer_from_numpy(
+        app.device, scene['density'].copy(), 'float3')
     #rest_buffer = buffer.structured_typed_buffer_from_numpy(
         #app.device, scene['rest_lengths'], 'float')
 
@@ -137,24 +145,31 @@ def final1(args):
     def step(command_encoder):
         # This function is executed every frame before the rendering.
         nonlocal scratch_positions
+        nonlocal scratch_velocities
+        nonlocal scratch_density
         for _ in range(substeps):
             # Predict position
             predict.kernel.dispatch(
                 thread_count=[num_particles, 1, 1],
                 command_encoder=command_encoder,
                 positions=app.positions, old_positions=old_positions,
-                velocities=app.velocities, inv_masses=app.inv_masses,
+                velocities=app.velocities, old_velocities=old_velocities,
+                density=app.density, old_density=old_density,
                 num_particles=num_particles, dt=dt)
             command_encoder.global_barrier()
 
             # Project constraints using Jacobi iterations
-            src, dst = app.positions, scratch_positions
+            srcP, dstP = app.positions, scratch_positions
+            srcV, dstV = app.velocities, scratch_velocities
+            srcD, dstD = app.density, scratch_density
+
             for _ in range(iterations):
                 project.kernel.dispatch(
                     thread_count=[num_particles, 1, 1],
                     command_encoder=command_encoder,
-                    positions_in=src, positions_out=dst,
-                    inv_masses=app.inv_masses, #rest_lengths=rest_buffer,
+                    positions_in=srcP, positions_out=dstP,
+                    velocities_in=srcV, velocities_out=dstV,
+                    density_in=srcD, density_out=dstD,
                     num_particles=num_particles)
                 command_encoder.global_barrier()
                 src, dst = dst, src
@@ -165,7 +180,8 @@ def final1(args):
                 thread_count=[num_particles, 1, 1],
                 command_encoder=command_encoder,
                 positions=app.positions, old_positions=old_positions,
-                velocities=app.velocities, inv_masses=app.inv_masses,
+                velocities=app.velocities, old_velocities=old_velocities,
+                density=app.density, old_density=old_density,
                 num_particles=num_particles, dt=dt)
             command_encoder.global_barrier()
 
