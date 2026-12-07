@@ -108,6 +108,69 @@ def hw4_2(args):
 
     run_hw4(app, step, args)
 
+def final1(args):
+    # final 2d experiment
+
+    scene = load_scene(args)
+    app = hw4_app.HW4App(scene)
+    num_particles = app.num_particles
+    substeps = scene.get('substeps', 4)
+    iterations = scene.get('iterations', 10)
+    dt = FRAME_DT / substeps
+
+    # Some temporary buffers we need for the simulation
+    old_positions = buffer.structured_typed_buffer_from_numpy(
+        app.device, scene['positions'].copy(), 'float3')
+    scratch_positions = buffer.structured_typed_buffer_from_numpy(
+        app.device, scene['positions'].copy(), 'float3')
+    #rest_buffer = buffer.structured_typed_buffer_from_numpy(
+        #app.device, scene['rest_lengths'], 'float')
+
+    # The compute shaders we will use. 
+    predict = device.load_compute_shader(
+        app.device, 'hw4/final1.slang', 'predict')
+    project = device.load_compute_shader(
+        app.device, 'hw4/final1.slang', 'project_constraints')
+    update = device.load_compute_shader(
+        app.device, 'hw4/final1.slang', 'update_velocity')
+
+    def step(command_encoder):
+        # This function is executed every frame before the rendering.
+        nonlocal scratch_positions
+        for _ in range(substeps):
+            # Predict position
+            predict.kernel.dispatch(
+                thread_count=[num_particles, 1, 1],
+                command_encoder=command_encoder,
+                positions=app.positions, old_positions=old_positions,
+                velocities=app.velocities, inv_masses=app.inv_masses,
+                num_particles=num_particles, dt=dt)
+            command_encoder.global_barrier()
+
+            # Project constraints using Jacobi iterations
+            src, dst = app.positions, scratch_positions
+            for _ in range(iterations):
+                project.kernel.dispatch(
+                    thread_count=[num_particles, 1, 1],
+                    command_encoder=command_encoder,
+                    positions_in=src, positions_out=dst,
+                    inv_masses=app.inv_masses, #rest_lengths=rest_buffer,
+                    num_particles=num_particles)
+                command_encoder.global_barrier()
+                src, dst = dst, src
+            app.positions, scratch_positions = src, dst
+
+            # Update velocity
+            update.kernel.dispatch(
+                thread_count=[num_particles, 1, 1],
+                command_encoder=command_encoder,
+                positions=app.positions, old_positions=old_positions,
+                velocities=app.velocities, inv_masses=app.inv_masses,
+                num_particles=num_particles, dt=dt)
+            command_encoder.global_barrier()
+
+    run_hw4(app, step, args)
+
 def hw4_3(args):
     # 4.3: position-based dynamics cloth
 
