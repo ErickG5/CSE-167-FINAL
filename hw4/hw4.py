@@ -152,7 +152,6 @@ def final1(args):
             predict.kernel.dispatch(
                 thread_count=[num_particles, 1, 1],
                 command_encoder=command_encoder,
-                positions=app.positions, old_positions=old_positions,
                 velocities=app.velocities, old_velocities=old_velocities,
                 density=app.density, old_density=old_density,
                 num_particles=num_particles, dt=dt)
@@ -167,19 +166,19 @@ def final1(args):
                 project.kernel.dispatch(
                     thread_count=[num_particles, 1, 1],
                     command_encoder=command_encoder,
-                    positions_in=srcP, positions_out=dstP,
                     velocities_in=srcV, velocities_out=dstV,
                     density_in=srcD, density_out=dstD,
+                    old_density= old_density,
+                    grid_size=spy.int2(scene['fluid_grid_size']),
                     num_particles=num_particles)
                 command_encoder.global_barrier()
-                src, dst = dst, src
-            app.positions, scratch_positions = src, dst
+                srcD, dstD = dstD, srcD
+            app.density, scratch_density = srcD, dstD
 
             # Update velocity
             update.kernel.dispatch(
                 thread_count=[num_particles, 1, 1],
                 command_encoder=command_encoder,
-                positions=app.positions, old_positions=old_positions,
                 velocities=app.velocities, old_velocities=old_velocities,
                 density=app.density, old_density=old_density,
                 num_particles=num_particles, dt=dt)

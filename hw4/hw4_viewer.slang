@@ -1,4 +1,5 @@
 StructuredBuffer<float3> positions;
+StructuredBuffer<float3> density;
 StructuredBuffer<uint2> edges;
 StructuredBuffer<uint3> triangles;
 StructuredBuffer<float3> static_positions;
@@ -99,7 +100,8 @@ SurfaceOutput cloth_vertex_main(uint vid : SV_VertexID) {
     SurfaceOutput output;
     output.position = mul(MVP, float4(p, 1.0));
     output.normal = n;
-    output.albedo = float3(0.25, 0.8, 0.8);
+    //multiplying by 3 makes smoke brighter
+    output.albedo = density[pid] *3;
     return output;
 }
 

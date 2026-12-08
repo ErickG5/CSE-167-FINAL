@@ -169,6 +169,11 @@ class HW4App:
             self.velocities = buffer.structured_typed_buffer_from_numpy(
                 self.device, host_velocities, 'float3'
             )
+        #so shader can see density
+        if 'density' in scene:
+            host_density = np.ascontiguousarray(
+            scene['density'], dtype=np.float32)
+            self.density = buffer.structured_typed_buffer_from_numpy(self.device, host_density, 'float3')
         else:
             # Initialize the velocities to zero
             self.velocities = buffer.structured_typed_buffer_from_numpy(
@@ -369,6 +374,8 @@ class HW4App:
             cursor = bind(self.cloth_pipeline)
             cursor.find_field('positions').write(self.positions)
             cursor.find_field('triangles').write(self.triangles)
+            #added density
+            cursor.find_field('density').write(self.density)
             cursor.find_field('cloth_grid_width').write(self.cloth_grid_size[0])
             cursor.find_field('cloth_grid_height').write(self.cloth_grid_size[1])
             render_pass.draw(spy.DrawArguments({
