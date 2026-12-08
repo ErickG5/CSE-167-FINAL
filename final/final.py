@@ -14,7 +14,8 @@ import json
 import runpy
 from hw4 import bvh
 from hw4 import record
-
+import imageio.v2 as imageio
+from pathlib import Path
 
 def final_lake(args):
     slang_device = spy.create_device()
@@ -68,17 +69,55 @@ def final_lake(args):
         app = window.App(slang_device, img)
         app.run(bindings, render, update)
     else:
-        t = args.time % duration if \
-            hasattr(args, 'time') and duration > 0 else 0.0
-        update(t, bindings)
-        command_encoder = slang_device.create_command_encoder()
-        render(command_encoder, bindings, img)
-        submit_id = slang_device.submit_command_buffer(
-            command_encoder.finish()
-        )
-        # explicit synchronization
-        slang_device.wait_for_submit(submit_id)
-        image.save_png(args.output, img.to_numpy())
+
+        if args.output.endswith('.mp4'):
+            output = Path(args.output)
+            frame_count = math.ceil(duration * args.fps)
+
+            output.parent.mkdir(parents=True, exist_ok=True)
+            writer = imageio.get_writer(
+                str(output), fps=args.fps, codec='libx264',
+                pixelformat='yuv420p', macro_block_size=1)
+
+            with writer:
+                for frame in range(frame_count):
+                    t = frame / args.fps
+                    update(t, bindings)
+                    command_encoder = slang_device.create_command_encoder()
+                    render(command_encoder, bindings, img)
+
+                    submission = slang_device.submit_command_buffer(command_encoder.finish())
+                    slang_device.wait_for_submit(submission)
+
+                    frame_pixels = img.to_numpy()
+                    rgb = frame_pixels[:, :, :3]
+                    rgb = np.clip(rgb, 0.0, 1.0)
+                    # sRGB conversion
+                    rgb = np.where(
+                        rgb <= 0.0031308,
+                        12.92 * rgb,
+                        1.055 * np.power(rgb, 1.0 / 2.4) - 0.055
+                    )
+                    rgb = np.ascontiguousarray(
+                        (rgb * 255.0 + 0.5).astype(np.uint8))
+                    writer.append_data(rgb)
+
+            print(f'Saved {output}')
+
+
+        else:
+            t = args.time % duration if \
+                hasattr(args, 'time') and duration > 0 else 0.0
+            update(t, bindings)
+            command_encoder = slang_device.create_command_encoder()
+            render(command_encoder, bindings, img)
+            submit_id = slang_device.submit_command_buffer(
+                command_encoder.finish()
+            )
+            # explicit synchronization
+            slang_device.wait_for_submit(submit_id)
+            image.save_png(args.output, img.to_numpy())
+
 
         #Sim loop
 

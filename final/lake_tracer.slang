@@ -3,8 +3,26 @@ import hw3_common;
 static float3 sunDir = float3(0, 0.08, -1);
 static float3 sunColor = float3(1.9, 1.45, 0.0);
 
+float3 groundColor(float3 p) {
+    float3 grass = float3(0.1, 0.25, 0.0);
+    float3 dirt = float3(0.35, 0.25, 0.2);
+    float2 dir1 = normalize(float2(1, 0.3));
+    float2 dir2 = normalize(float2(-0.5, 0.9));
+    float2 dir3 = normalize(float2(0.2, -0.7));
+    float2 dir4 = normalize(float2(-0.8, 0.4));
+    float side1 = 0.006 * sin(3.5 * dot(dir1, float2(p.x, p.z)));
+    float side2 = 0.003 * sin(4.1 * dot(dir2, float2(p.x, p.z)));
+    float side3 = 0.03 * sin(1.3 * dot(dir3, float2(p.x, p.z)));
+    float side4 = 0.025 * sin(2.1 * dot(dir4, float2(p.x, p.z)));
+    float totalSides = side1 + side2 + side3 + side4;
+    float A = 0.064;
+    float t = saturate(totalSides / (2 * A) + 0.5);
+    float3 blend = lerp(grass, dirt, t);
+    return blend;
+}
+
 float fakeHeight(float x, float z, float time) {
-    float g = 9.8;
+    float g = 1.2;
     float2 position = float2(x, z);
 
     float2 dir1 = normalize(float2(1, 0.3));
@@ -264,7 +282,13 @@ void compute_main(uint2 tid : SV_DispatchThreadID,
             float3 lightDir = normalize(toLight);
             float cosine = max(dot(normalTransformed, lightDir), 0.0);
             float sqrDist = dot(toLight, toLight);
-            float3 material = shapes[closestIndex].Kd;
+            float3 material = float3(0.0, 0.0, 0.0);
+            if (closestIndex == 0) {
+                material = groundColor(hitPointTransformed);
+            } else {
+                material = shapes[closestIndex].Kd;
+            }
+            
             float3 lightColor = lights[j].intensity;
             float3 combination = material * lightColor * cosine / sqrDist;
             bool blocked = false;
