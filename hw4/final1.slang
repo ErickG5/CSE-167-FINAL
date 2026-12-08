@@ -27,6 +27,7 @@ void predict(uint tid : SV_DispatchThreadID,
     sX = clamp(sX,0,float(grid_size.x -1));
     sY = clamp(sY,0,float(grid_size.y -1));
 
+    //this is for density advection
     //gets the closest grid spaces and their densities
     float2 A = float2(floor(sX), floor(sY));
     float3 AD = density[int(A.y) *grid_size.x + int(A.x)];
@@ -47,9 +48,26 @@ void predict(uint tid : SV_DispatchThreadID,
     //uses the values we got from topRow and botRow and the interpolates them
     float3 down = (topRow*(1-h)) + (botRow*(h));
 
+    //now doing the same but for velocity advection
+    //gets the closest grid spaces and their densities
+    float2 q = float2(floor(sX), floor(sY));
+    float3 qV = density[int(q.y) *grid_size.x + int(q.x)];
+    float2 e = float2(ceil(sX), floor(sY));
+    float3 eV = density[int(e.y) *grid_size.x + int(e.x)];
+    float2 a = float2(floor(sX), ceil(sY));
+    float3 aV = density[int(a.y) *grid_size.x + int(a.x)];
+    float2 s = float2(ceil(sX), ceil(sY));
+    float3 sV = density[int(s.y) *grid_size.x + int(s.x)];
+
+    float3 tRow = (qV* (1- w)) + (eV * (w));
+    float3 bRow = (aV* (1- w)) + (sV * (w));
+
+    //uses the values we got from topRow and botRow and the interpolates them
+    float3 downV = (tRow*(1-h)) + (bRow*(h));
+
     //just keeping it like this since we are keeping it flat on a plane with no 3d yet
     velocities[tid] = old_velocities[tid];
-    old_density[tid] = down;
+    old_density[tid] = downV;
 
 
     
