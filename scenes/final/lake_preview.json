@@ -1,0 +1,34 @@
+{
+  "background": [0.5, 0.5, 0.5],
+  "max_depth": 4,
+  "camera": {
+    "fov_x": 70.0,
+    "transform": [
+      {"lookat": {
+        "position": [0.0, -0.55, 0.0],
+        "target":   [0.0, -0.75, -10.0],
+        "up":       [0.0, 1.0, 0.0]
+      }}
+    ]
+  },
+  "objects": [
+    {"type": "sphere", "center": [0, 0, 0], "radius": 1.0,
+     "Kd": [0.25, 0.2, 0.18], "Kr": [0, 0, 0],
+     "transform": [{"scale": [1.2, 0.45, 1.0]}, {"translate": [-2.2, -1.1, -5.0]}]},
+
+    {"type": "sphere", "center": [0, 0, 0], "radius": 1.0,
+     "Kd": [0.22, 0.18, 0.16], "Kr": [0, 0, 0],
+     "transform": [{"scale": [0.6, 0.3, 0.5]}, {"translate": [2.5, -1.05, -7.0]}]},
+
+    {"type": "sphere", "center": [0, 0, 0], "radius": 1.0,
+     "Kd": [0.12, 0.08, 0.12], "Kr": [0, 0, 0],
+     "transform": [{"scale": [18.0, 2.5, 4.0]}, {"translate": [-14.0, -1.2, -44.0]}]},
+
+    {"type": "sphere", "center": [0, 0, 0], "radius": 1.0,
+     "Kd": [0.1, 0.07, 0.1], "Kr": [0, 0, 0],
+     "transform": [{"scale": [16.0, 1.8, 4.0]}, {"translate": [16.0, -1.2, -46.0]}]}
+  ],
+  "lights": [
+    {"position": [0.0, 4.0, -60.0], "intensity": [9000.0, 5200.0, 3000.0]}
+  ]
+}

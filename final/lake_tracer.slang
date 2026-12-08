@@ -1,9 +1,39 @@
 import hw3_common;
 
+static float3 sunDir = float3(0, 0.08, -1);
+static float3 sunColor = float3(1.9, 1.45, 0.0);
+
 float fakeHeight(float x, float z, float time) {
-    float2 center = float2(0, -4);
-    float distHeight = length(float2(x, z) - center);
-    return 0.015 * sin(10 * distHeight - (4 * time));
+    float g = 9.8;
+    float2 position = float2(x, z);
+
+    float2 dir1 = normalize(float2(1, 0.3));
+    float2 dir2 = normalize(float2(0.5, 0.9));
+    float2 dir3 = normalize(float2(0.2, 0.7));
+    float2 dir4 = normalize(float2(-0.8, 0.4));
+    float2 dir5 = normalize(float2(0.6, -0.7));
+    float2 dir6 = normalize(float2(-0.3, -1.0));
+
+    float dirDot1 = dot(dir1, position);
+    float dirDot2 = dot(dir2, position);
+    float dirDot3 = dot(dir3, position);
+    float dirDot4 = dot(dir4, position);
+    float dirDot5 = dot(dir5, position);
+    float dirDot6 = dot(dir6, position);
+
+    float wave1 = 0.006 * sin(7 * dirDot1 - (sqrt(g * 7) * time));
+    float wave2 = 0.004 * sin(11 * dirDot2 - (sqrt(g * 11) * time));
+    float wave3 = 0.0025 * sin(17 * dirDot3 - (sqrt(g * 17) * time));
+    float wave4 = 0.0018 * sin(23 * dirDot4 - (sqrt(g * 23) * time));
+    float wave5 = 0.0012 * sin(29 * dirDot5 - (sqrt(g * 29) * time));
+    float wave6 = 0.0008 * sin(37 * dirDot6 - (sqrt(g * 37) * time));
+
+    float totalWave = wave1 + wave2 + wave3 + wave4 + wave5 + wave6;
+
+    float camDist = length(position);
+    float fade = pow(saturate(1 - (camDist / 35)), 1.5);
+
+    return totalWave * fade;
 }
 
 float3 lakeNorm(float x, float z, float time) {
@@ -16,7 +46,6 @@ float3 lakeNorm(float x, float z, float time) {
 
 float3 sky(float3 direction) {
     float3 norm = normalize(direction);
-    float3 sunDir = float3(1, 0.15, 0);
     float3 normSunDir = normalize(sunDir);
     float cosToSun = dot(norm, normSunDir);
     float disk = 0;
@@ -29,7 +58,7 @@ float3 sky(float3 direction) {
     float3 zenithColor = float3(0.7, 0.0, 0.4);
     float t = saturate(yComp);
     float shape = pow(t, 0.75);
-    float3 blend = lerp(horizonColor, zenithColor, shape) + glow * float3(0.9, 0.45, 0.0) + disk * float3(1.9, 1.45, 0.0);
+    float3 blend = lerp(horizonColor, zenithColor, shape) + glow * float3(0.9, 0.45, 0.0) + disk * sunColor;
     return blend;
 }
 
@@ -186,7 +215,7 @@ void compute_main(uint2 tid : SV_DispatchThreadID,
         float3 hitLake = 0.0;
         if (tLake > EPSILON && tLake < closeT) {
             hitLake = originToWorld + (tLake * directionToWorld);
-            if (-5 < hitLake.x && hitLake.x < 5 && -12 < hitLake.z && hitLake.z < -1) {
+            if (-20 < hitLake.x && hitLake.x < 20 && -45 < hitLake.z && hitLake.z < 2) {
                 closeT = tLake;
                 closestIndex = -2;
             }
@@ -201,10 +230,15 @@ void compute_main(uint2 tid : SV_DispatchThreadID,
             float3 normDistLake = normalize(directionToWorld);
             float cosLake = saturate(dot(-normDistLake, normLake));
             float reflectance = 0.02 + (1 - 0.02) * pow((1 - cosLake), 5);
-            float3 waterColor = float3(0.0, 0.0, 0.3);
-            color += waterColor * (1 - reflectance) * throughput;
+            float3 waterColorDeep = float3(0.0, 0.0, 0.14);
+            float3 waterColorShallow = float3(0.0, 0.1, 0.2);
+            color += lerp(waterColorShallow,waterColorDeep,cosLake) * (1 - reflectance) * throughput;
             throughput *= reflectance;
             originToWorld = hitLake;
+            float3 normSunDir = normalize(sunDir);
+            float3 reflectedDir = reflect(normalize(directionToWorld), normLake);
+            float closeToSun = pow(max(dot(reflectedDir, normSunDir), 0), 600);
+            color += sunColor * closeToSun * throughput;
             directionToWorld = reflect(directionToWorld, normLake);
             continue;
         }
