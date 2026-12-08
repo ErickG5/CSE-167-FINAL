@@ -33,6 +33,7 @@ def make_scene():
 
     #Every cell starts with zero velocity
     velocities = np.zeros((num_cells, 3), dtype=np.float32)
+    velocities[:, 0] = 0.5
 
     # Every cell starts with zero density
     density = np.zeros((num_cells,3), dtype=np.float32)
@@ -43,7 +44,7 @@ def make_scene():
     center_index = center_y * nx + center_x
 
     #places smoke in the center of the room
-    density[center_index] = 15.0
+    density[center_index-20] = 15.0
 
     # Keep the visualization mesh stationary
     inv_masses = np.zeros(num_cells, dtype=np.float32)

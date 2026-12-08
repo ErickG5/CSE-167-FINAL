@@ -8,15 +8,48 @@ void predict(uint tid : SV_DispatchThreadID,
              RWStructuredBuffer<float3> old_velocities,
              RWStructuredBuffer<float3> density,
              RWStructuredBuffer<float3> old_density,
+             uniform float2 spacing,
+             uniform int2 grid_size,
              uniform uint num_particles,
              // time step size
              uniform float dt) {
     if (tid >= num_particles) {
         return;
     }
+
+    float2 vertex = float2(tid % grid_size.x, tid / grid_size.x);
+
+    //this gives us the x and z(2d in 3d) that allows us to sample it later
+    float sX = vertex.x - velocities[tid].x * dt / spacing.x;
+    float sY = vertex.y - velocities[tid].z * dt / spacing.y;
+
+    //makes sure they don't go beyond buffer
+    sX = clamp(sX,0,float(grid_size.x -1));
+    sY = clamp(sY,0,float(grid_size.y -1));
+
+    //gets the closest grid spaces and their densities
+    float2 A = float2(floor(sX), floor(sY));
+    float3 AD = density[int(A.y) *grid_size.x + int(A.x)];
+    float2 B = float2(ceil(sX), floor(sY));
+    float3 BD = density[int(B.y) *grid_size.x + int(B.x)];
+    float2 C = float2(floor(sX), ceil(sY));
+    float3 CD = density[int(C.y) *grid_size.x + int(C.x)];
+    float2 D = float2(ceil(sX), ceil(sY));
+    float3 DD = density[int(D.y) *grid_size.x + int(D.x)];
+
+    //gets percentages betweent the variables
+    float w = sX - floor(sX);
+    float h = sY - floor(sY);
+
+    float3 topRow = (AD* (1- w)) + (BD * (w));
+    float3 botRow = (CD* (1- w)) + (DD * (w));
+
+    //uses the values we got from topRow and botRow and the interpolates them
+    float3 down = (topRow*(1-h)) + (botRow*(h));
+
     //just keeping it like this since we are keeping it flat on a plane with no 3d yet
     velocities[tid] = old_velocities[tid];
-    old_density[tid] = density[tid];
+    old_density[tid] = down;
 
 
     
@@ -37,7 +70,6 @@ void project_constraints(uint tid : SV_DispatchThreadID,
         return;
     }
     float2 vertex = float2(tid % grid_size.x, tid / grid_size.x);
-
     //carries the densitys of the 2d grid of around the center current grid piece
     float3 topD = 0;
     float3 botD = 0;

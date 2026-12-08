@@ -154,6 +154,8 @@ def final1(args):
                 command_encoder=command_encoder,
                 velocities=app.velocities, old_velocities=old_velocities,
                 density=app.density, old_density=old_density,
+                spacing=spy.float2(scene['spacing']),
+                grid_size=spy.int2(scene['fluid_grid_size']),
                 num_particles=num_particles, dt=dt)
             command_encoder.global_barrier()
 
