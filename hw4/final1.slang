@@ -51,13 +51,13 @@ void predict(uint tid : SV_DispatchThreadID,
     //now doing the same but for velocity advection
     //gets the closest grid spaces and their densities
     float2 q = float2(floor(sX), floor(sY));
-    float3 qV = density[int(q.y) *grid_size.x + int(q.x)];
+    float3 qV = velocities[int(q.y) *grid_size.x + int(q.x)];
     float2 e = float2(ceil(sX), floor(sY));
-    float3 eV = density[int(e.y) *grid_size.x + int(e.x)];
+    float3 eV = velocities[int(e.y) *grid_size.x + int(e.x)];
     float2 a = float2(floor(sX), ceil(sY));
-    float3 aV = density[int(a.y) *grid_size.x + int(a.x)];
+    float3 aV = velocities[int(a.y) *grid_size.x + int(a.x)];
     float2 s = float2(ceil(sX), ceil(sY));
-    float3 sV = density[int(s.y) *grid_size.x + int(s.x)];
+    float3 sV = velocities[int(s.y) *grid_size.x + int(s.x)];
 
     float3 tRow = (qV* (1- w)) + (eV * (w));
     float3 bRow = (aV* (1- w)) + (sV * (w));
@@ -66,8 +66,8 @@ void predict(uint tid : SV_DispatchThreadID,
     float3 downV = (tRow*(1-h)) + (bRow*(h));
 
     //just keeping it like this since we are keeping it flat on a plane with no 3d yet
-    velocities[tid] = old_velocities[tid];
-    old_density[tid] = downV;
+    old_velocities[tid] = downV;
+    old_density[tid] = down;
 
 
     
@@ -82,6 +82,10 @@ void project_constraints(uint tid : SV_DispatchThreadID,
                          StructuredBuffer<float3> density_in,
                          RWStructuredBuffer<float3> density_out,
                          RWStructuredBuffer<float3> old_density,
+                         RWStructuredBuffer<float> divergence,
+                         StructuredBuffer<float> pressure_in,
+                        RWStructuredBuffer<float> pressure_out,
+                         uniform float2 spacing,
                          uniform int2 grid_size,
                          uniform uint num_particles) {
     if (tid >= num_particles) {
@@ -119,6 +123,69 @@ void project_constraints(uint tid : SV_DispatchThreadID,
     float3 centerDensityNew = (centerDensityOld + (diffStep*(topD + botD + leftD + rightD)))/(1 + (total*diffStep));
     density_out[tid] = centerDensityNew;
 
+    //now we solve for divergence
+    //divergence is essentially figuring out if more velocity is going into the cell then leaving it
+    //if this is the case it is basically compressing, if not it is expanding
+    //since this fluid in incompressible, we need to take into account the pushback basically
+    float3 leftV= 0;
+    float3 rightV = 0;
+    float3 topV = 0;
+    float3 botV = 0;
+
+    if (vertex.x >0){
+        leftV = velocities_in[tid -1];
+    }
+    if (vertex.x <grid_size.x -1){
+        rightV = velocities_in[tid + 1];
+    }
+    if (vertex.y >0){
+        topV = velocities_in[tid - grid_size.x];
+    }
+    if (vertex.y < grid_size.y - 1){
+        botV = velocities_in[tid + grid_size.x];
+    }
+    
+    float div =(rightV.x -leftV.x)/(2.0 * spacing.x)+ (botV.z - topV.z) /(2.0 * spacing.y);
+    //sets the divergence to the one we found, techmically doing this in this kernel is kind of wasteful but I didn't want to waste time debugging
+    divergence[tid] = div;
+
+    //now we get the pressure value which tells us how much this is compressing or expanding
+    //this kernel is bascially in charge of figuring out the actual pressure values
+    float leftP = 0;
+    float rightP = 0;
+    float topP = 0;
+    float botP = 0;
+
+    int totalPressure = 0;
+    if (vertex.x > 0) {
+        leftP =pressure_in[tid - 1];
+        totalPressure++;
+    }
+
+    if (vertex.x <grid_size.x - 1) {
+        rightP = pressure_in[tid + 1];
+        totalPressure++;
+    }
+
+    if (vertex.y > 0) {
+        topP = pressure_in[tid - grid_size.x];
+        totalPressure++;
+    }
+
+    if (vertex.y <grid_size.y - 1) {
+        botP = pressure_in[tid + grid_size.x];
+        totalPressure++;
+    }
+
+    float h2 = spacing.x * spacing.x;
+    float newPressure =(leftP +rightP + topP + botP -h2 * div)/ float(totalPressure);
+
+    pressure_out[tid] = newPressure;
+
+    //now we need to take into account pressure caused by velocity and correct it
+
+
+
 }
 
 //in charge of collisions
@@ -129,10 +196,51 @@ void update_velocity(uint tid : SV_DispatchThreadID,
                      StructuredBuffer<float3> old_velocities,
                      RWStructuredBuffer<float3> density,
                      StructuredBuffer<float3> old_density,
+                     StructuredBuffer<float> pressure,
+                    uniform float2 spacing,
+                    uniform int2 grid_size,
                      uniform uint num_particles,
                      // time step size
                      uniform float dt) {
     if (tid >= num_particles) {
         return;
     }
+    float2 vertex =float2(tid %grid_size.x,tid/grid_size.x);
+
+    //we are basically trying to figure out in this part how pressure is affecting velocity and updating it to match that
+    float centerP = pressure[tid];
+
+    float leftP =centerP;
+    float rightP = centerP;
+    float topP = centerP;
+    float botP = centerP;
+
+    //getting pressure values
+    if(vertex.x > 0){
+        leftP = pressure[tid -1];
+    }
+    if(vertex.x < grid_size.x - 1){
+        rightP =pressure[tid + 1];
+    }
+    if(vertex.y> 0){
+        topP = pressure[tid- grid_size.x];
+    }
+    if(vertex.y < grid_size.y- 1){
+        botP = pressure[tid +grid_size.x];
+    }
+
+    //we are solving for the pressure gradient here, and that is basically asking which way is pressure increasing
+    //basically we are subtracting the right side pressure by the left side pressure and figuring out which way it leans more
+    //then dividing it by basically the distance between it to get a rate
+    float gradX =(rightP -leftP)/(2.0 *spacing.x);
+    float gradZ =(botP -topP) / (2.0 *spacing.y);
+
+    float3 v =old_velocities[tid];
+
+    //we do this because fluid should be pushed away from increasing pressure
+    v.x -= gradX;
+    v.z -= gradZ;
+
+    //then we update it
+    velocities[tid] = v;
 }

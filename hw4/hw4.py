@@ -147,6 +147,10 @@ def final1(args):
         nonlocal scratch_positions
         nonlocal scratch_velocities
         nonlocal scratch_density
+        presIn = buffer.structured_typed_buffer_from_numpy(app.device,np.zeros(num_particles, dtype=np.float32),'float')
+        presOut = buffer.structured_typed_buffer_from_numpy(app.device,np.zeros(num_particles, dtype=np.float32),'float')
+        d=buffer.structured_typed_buffer_from_numpy(app.device,np.zeros(num_particles, dtype=np.float32),'float')
+
         for _ in range(substeps):
             # Predict position
             predict.kernel.dispatch(
@@ -161,9 +165,9 @@ def final1(args):
 
             # Project constraints using Jacobi iterations
             srcP, dstP = app.positions, scratch_positions
-            srcV, dstV = app.velocities, scratch_velocities
+            srcV, dstV = old_velocities, scratch_velocities
             srcD, dstD = app.density, scratch_density
-
+            srcPres, dstPres = presIn, presOut
             for _ in range(iterations):
                 project.kernel.dispatch(
                     thread_count=[num_particles, 1, 1],
@@ -171,10 +175,15 @@ def final1(args):
                     velocities_in=srcV, velocities_out=dstV,
                     density_in=srcD, density_out=dstD,
                     old_density= old_density,
+                    divergence=d,
+                    pressure_in=srcPres,
+                    pressure_out=dstPres,
+                    spacing=spy.float2(scene['spacing']),
                     grid_size=spy.int2(scene['fluid_grid_size']),
                     num_particles=num_particles)
                 command_encoder.global_barrier()
                 srcD, dstD = dstD, srcD
+                srcPres, dstPres = dstPres, srcPres
             app.density, scratch_density = srcD, dstD
 
             # Update velocity
@@ -183,6 +192,9 @@ def final1(args):
                 command_encoder=command_encoder,
                 velocities=app.velocities, old_velocities=old_velocities,
                 density=app.density, old_density=old_density,
+                pressure=srcPres,
+                spacing=spy.float2(scene['spacing']),
+                grid_size=spy.int2(scene['fluid_grid_size']),
                 num_particles=num_particles, dt=dt)
             command_encoder.global_barrier()
 
