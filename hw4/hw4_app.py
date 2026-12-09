@@ -5,8 +5,8 @@ import window
 import device
 
 particle_radius = 3.0
-width = 800
-height = 600
+width = 1920
+height = 1080
 
 def make_collider_mesh(planes, spheres,
                        collision_mesh=None,
@@ -163,6 +163,7 @@ class HW4App:
         self.positions = buffer.structured_typed_buffer_from_numpy(
             self.device, host_positions, 'float3'
         )
+        density = np.ones((num_particles, 3), dtype=np.float32) * 0.3
         if 'velocities' in scene:
             host_velocities = np.ascontiguousarray(
                 scene['velocities'], dtype=np.float32)

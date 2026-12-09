@@ -101,6 +101,9 @@ SurfaceOutput cloth_vertex_main(uint vid : SV_VertexID) {
     output.position = mul(MVP, float4(p, 1.0));
     output.normal = n;
     //multiplying by 3 makes smoke brighter
+    //this alloso allows us to give the density different colors
+    //we are kind of abusing the fact that this software uses the vertices to set the color of the triangle
+    //by setting the color equal to the density we can cause it to simulate differnt colors and show how they blend together
     output.albedo = density[pid] *3;
     return output;
 }

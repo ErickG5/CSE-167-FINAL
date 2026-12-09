@@ -200,6 +200,96 @@ def final1(args):
 
     run_hw4(app, step, args)
 
+def final3D(args):
+    scene = load_scene(args)
+    app = hw4_app.HW4App(scene)
+    num_particles = app.num_particles
+    substeps = scene.get('substeps', 4)
+    iterations = scene.get('iterations', 10)
+    dt = FRAME_DT / substeps
+
+    # Some temporary buffers we need for the simulation
+    old_positions = buffer.structured_typed_buffer_from_numpy(
+        app.device, scene['positions'].copy(), 'float3')
+    scratch_positions = buffer.structured_typed_buffer_from_numpy(
+        app.device, scene['positions'].copy(), 'float3')
+    old_velocities = buffer.structured_typed_buffer_from_numpy(
+            app.device, scene['velocities'].copy(), 'float3')
+    scratch_velocities = buffer.structured_typed_buffer_from_numpy(
+        app.device, scene['velocities'].copy(), 'float3')
+    old_density = buffer.structured_typed_buffer_from_numpy(
+            app.device, scene['density'].copy(), 'float3')
+    scratch_density = buffer.structured_typed_buffer_from_numpy(
+        app.device, scene['density'].copy(), 'float3')
+    #rest_buffer = buffer.structured_typed_buffer_from_numpy(
+        #app.device, scene['rest_lengths'], 'float')
+
+    # The compute shaders we will use. 
+    predict = device.load_compute_shader(
+        app.device, 'hw4/final3D.slang', 'predict')
+    project = device.load_compute_shader(
+        app.device, 'hw4/final3D.slang', 'project_constraints')
+    update = device.load_compute_shader(
+        app.device, 'hw4/final3D.slang', 'update_velocity')
+
+    def step(command_encoder):
+        # This function is executed every frame before the rendering.
+        nonlocal scratch_positions
+        nonlocal scratch_velocities
+        nonlocal scratch_density
+        presIn = buffer.structured_typed_buffer_from_numpy(app.device,np.zeros(num_particles, dtype=np.float32),'float')
+        presOut = buffer.structured_typed_buffer_from_numpy(app.device,np.zeros(num_particles, dtype=np.float32),'float')
+        d=buffer.structured_typed_buffer_from_numpy(app.device,np.zeros(num_particles, dtype=np.float32),'float')
+
+        for _ in range(substeps):
+            # Predict position
+            predict.kernel.dispatch(
+                thread_count=[num_particles, 1, 1],
+                command_encoder=command_encoder,
+                velocities=app.velocities, old_velocities=old_velocities,
+                density=app.density, old_density=old_density,
+                spacing=spy.float3(scene['spacing']),
+                grid_size=spy.int3(scene['fluid_grid_size']),
+                num_particles=num_particles, dt=dt)
+            command_encoder.global_barrier()
+
+            # Project constraints using Jacobi iterations
+            srcP, dstP = app.positions, scratch_positions
+            srcV, dstV = old_velocities, scratch_velocities
+            srcD, dstD = app.density, scratch_density
+            srcPres, dstPres = presIn, presOut
+            for _ in range(iterations):
+                project.kernel.dispatch(
+                    thread_count=[num_particles, 1, 1],
+                    command_encoder=command_encoder,
+                    velocities_in=srcV, velocities_out=dstV,
+                    density_in=srcD, density_out=dstD,
+                    old_density= old_density,
+                    divergence=d,
+                    pressure_in=srcPres,
+                    pressure_out=dstPres,
+                    spacing=spy.float3(scene['spacing']),
+                    grid_size=spy.int3(scene['fluid_grid_size']),
+                    num_particles=num_particles)
+                command_encoder.global_barrier()
+                srcD, dstD = dstD, srcD
+                srcPres, dstPres = dstPres, srcPres
+            app.density, scratch_density = srcD, dstD
+
+            # Update velocity
+            update.kernel.dispatch(
+                thread_count=[num_particles, 1, 1],
+                command_encoder=command_encoder,
+                velocities=app.velocities, old_velocities=old_velocities,
+                density=app.density, old_density=old_density,
+                pressure=srcPres,
+                spacing=spy.float3(scene['spacing']),
+                grid_size=spy.int3(scene['fluid_grid_size']),
+                num_particles=num_particles, dt=dt)
+            command_encoder.global_barrier()
+
+    run_hw4(app, step, args)
+
 def hw4_3(args):
     # 4.3: position-based dynamics cloth
 
