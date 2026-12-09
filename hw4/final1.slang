@@ -20,10 +20,12 @@ void predict(uint tid : SV_DispatchThreadID,
     float2 vertex = float2(tid % grid_size.x, tid / grid_size.x);
 
     //this gives us the x and z(2d in 3d) that allows us to sample it later
+    //this is an actual distance thingymajob
     float sX = vertex.x - velocities[tid].x * dt / spacing.x;
     float sY = vertex.y - velocities[tid].z * dt / spacing.y;
 
     //makes sure they don't go beyond buffer
+    //this also makes it so we aren't calculating anything beyond our grid
     sX = clamp(sX,0,float(grid_size.x -1));
     sY = clamp(sY,0,float(grid_size.y -1));
 
@@ -240,6 +242,14 @@ void update_velocity(uint tid : SV_DispatchThreadID,
     //we do this because fluid should be pushed away from increasing pressure
     v.x -= gradX;
     v.z -= gradZ;
+
+    //fluid near walls apparently becomes close to 0 because of friction
+    if (vertex.x == 0 || vertex.x == grid_size.x - 1){
+        v.x = 0;
+    }
+    if (vertex.y == 0 || vertex.y == grid_size.y - 1){
+        v.z = 0;
+    }
 
     //then we update it
     velocities[tid] = v;
