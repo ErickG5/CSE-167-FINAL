@@ -14,6 +14,7 @@ uniform int cloth_grid_height;
 struct ParticleOutput {
     float4 position : SV_Position;
     float2 disk_xy : TEXCOORD0;
+    float3 color : TEXCOORD1;
 };
 
 [shader("vertex")]
@@ -34,18 +35,21 @@ ParticleOutput particle_vertex_main(uint vid : SV_VertexID,
     ParticleOutput output;
     output.position = clip;
     output.disk_xy = offset;
+    output.color = density[iid];
     return output;
 }
 
+
 [shader("fragment")]
 float4 particle_fragment_main(ParticleOutput input) : SV_Target {
-    if (dot(input.disk_xy, input.disk_xy) > 1.0) {
-        // Hit the quad but didn't hit the disk
+    if(dot(input.disk_xy, input.disk_xy) > 1.0){
         discard;
     }
-    return float4(0.99, 0.15, 0.15, 1.0);
+    if(length(input.color) < 0.01){
+        discard;
+    }
+    return float4(input.color * 3.0, 1.0);
 }
-
 struct LineOutput {
     float4 position : SV_Position;
 };

@@ -5,8 +5,8 @@ import window
 import device
 
 particle_radius = 3.0
-width = 1920
-height = 1080
+width = 800
+height = 600
 
 def make_collider_mesh(planes, spheres,
                        collision_mesh=None,
@@ -396,6 +396,7 @@ class HW4App:
         if self.particle_pipeline is not None:
             cursor = bind(self.particle_pipeline)
             cursor.find_field('positions').write(self.positions)
+            cursor.find_field('density').write(self.density) 
             cursor.find_field('viewport_size').write(spy.float2(width, height))
             cursor.find_field('particle_radius').write(particle_radius)
             render_pass.draw(spy.DrawArguments({
