@@ -10,6 +10,7 @@ uniform float2 viewport_size;
 uniform float particle_radius;
 uniform int cloth_grid_width;
 uniform int cloth_grid_height;
+uniform int use_density_colors;
 
 struct ParticleOutput {
     float4 position : SV_Position;
@@ -44,6 +45,9 @@ ParticleOutput particle_vertex_main(uint vid : SV_VertexID,
 float4 particle_fragment_main(ParticleOutput input) : SV_Target {
     if(dot(input.disk_xy, input.disk_xy) > 1.0){
         discard;
+    }
+    if(use_density_colors == 0){
+        return float4(0.99, 0.15, 0.15, 1.0);
     }
     if(length(input.color) < 0.01){
         discard;
@@ -108,7 +112,12 @@ SurfaceOutput cloth_vertex_main(uint vid : SV_VertexID) {
     //this alloso allows us to give the density different colors
     //we are kind of abusing the fact that this software uses the vertices to set the color of the triangle
     //by setting the color equal to the density we can cause it to simulate differnt colors and show how they blend together
-    output.albedo = density[pid] *3;
+    if(use_density_colors == 1){
+        output.albedo = density[pid] * 3.0;
+    }
+    else{
+        output.albedo = float3(0.25, 0.8, 0.8);
+        }
     return output;
 }
 
