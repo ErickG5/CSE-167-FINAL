@@ -290,6 +290,174 @@ def final3D(args):
 
     run_hw4(app, step, args)
 
+def wind_cloth(args):
+    scene = load_scene(args)
+    fluid = scene['fluid']
+    app = hw4_app.HW4App(scene)
+    num_fluid_cells = len(fluid['positions'])
+    num_particles = app.num_particles
+    substeps = scene.get('substeps', 4)
+    iterations = scene.get('iterations', 10)
+    dt = FRAME_DT / substeps
+
+    # Some temporary buffers we need for the simulation
+    old_positions = buffer.structured_typed_buffer_from_numpy(
+        app.device, fluid['positions'].copy(), 'float3')
+    scratch_positions = buffer.structured_typed_buffer_from_numpy(
+        app.device, fluid['positions'].copy(), 'float3')
+    old_velocities = buffer.structured_typed_buffer_from_numpy(
+            app.device, fluid['velocities'].copy(), 'float3')
+    scratch_velocities = buffer.structured_typed_buffer_from_numpy(
+        app.device, fluid['velocities'].copy(), 'float3')
+    old_density = buffer.structured_typed_buffer_from_numpy(
+            app.device, fluid['density'].copy(), 'float3')
+    scratch_density = buffer.structured_typed_buffer_from_numpy(
+        app.device, fluid['density'].copy(), 'float3')
+    #rest_buffer = buffer.structured_typed_buffer_from_numpy(
+        #app.device, scene['rest_lengths'], 'float')
+    #fluid buffers
+    fluid_velocities = buffer.structured_typed_buffer_from_numpy(app.device, fluid['velocities'].copy(), 'float3')
+    fluid_density = buffer.structured_typed_buffer_from_numpy(app.device, fluid['density'].copy(), 'float3')
+    target_velocities = buffer.structured_typed_buffer_from_numpy(app.device, fluid['velocities'].copy(), 'float3')
+
+
+    # The compute shaders we will use. 
+    predict = device.load_compute_shader(
+        app.device, 'hw4/final3D.slang', 'predict')
+    project = device.load_compute_shader(
+        app.device, 'hw4/final3D.slang', 'project_constraints')
+    update = device.load_compute_shader(
+        app.device, 'hw4/final3D.slang', 'update_velocity')
+
+    cloth_predict = device.load_compute_shader(
+        app.device, 'hw4/hw4_2.slang', 'predict')
+    cloth_project = device.load_compute_shader(
+        app.device, 'hw4/hw4_3.slang', 'project_constraints')
+    cloth_update = device.load_compute_shader(
+            app.device, 'hw4/hw4_2.slang', 'update_velocity')
+    wind = device.load_compute_shader(app.device, 'hw4/windClothInteraction.slang', 'apply_wind')
+    sustain_wind = device.load_compute_shader(app.device, 'hw4/windClothInteraction.slang', 'sustain_wind')
+
+    simulation_time = 0.0
+
+    def step(command_encoder):
+        # This function is executed every frame before the rendering.
+        nonlocal scratch_positions
+        nonlocal scratch_velocities
+        nonlocal scratch_density
+        nonlocal fluid_density
+        nonlocal simulation_time
+        presIn = buffer.structured_typed_buffer_from_numpy(app.device,np.zeros(num_fluid_cells, dtype=np.float32),'float')
+        presOut = buffer.structured_typed_buffer_from_numpy(app.device,np.zeros(num_fluid_cells, dtype=np.float32),'float')
+        d=buffer.structured_typed_buffer_from_numpy(app.device,np.zeros(num_fluid_cells, dtype=np.float32),'float')
+
+        for _ in range(substeps):
+            simulation_time += dt
+            sustain_wind.kernel.dispatch(
+                thread_count=[num_fluid_cells, 1, 1],
+                command_encoder=command_encoder,
+                fluid_velocities=fluid_velocities,
+                target_velocities=target_velocities,
+                num_particles=num_fluid_cells,
+                dt=dt,
+                time=simulation_time,grid_size=spy.int3(fluid['fluid_grid_size']))
+            command_encoder.global_barrier()
+
+            # Predict position
+            predict.kernel.dispatch(
+                thread_count=[num_fluid_cells, 1, 1],
+                command_encoder=command_encoder,
+                velocities=fluid_velocities, old_velocities=old_velocities,
+                density=fluid_density, old_density=old_density,
+                spacing=spy.float3(fluid['spacing']),
+                grid_size=spy.int3(fluid['fluid_grid_size']),
+                num_particles=num_fluid_cells, dt=dt)
+            command_encoder.global_barrier()
+
+            # Project constraints using Jacobi iterations
+            srcP, dstP = app.positions, scratch_positions
+            srcV, dstV = old_velocities, scratch_velocities
+            srcD, dstD = fluid_density, scratch_density
+            srcPres, dstPres = presIn, presOut
+            for _ in range(iterations):
+                project.kernel.dispatch(
+                    thread_count=[num_fluid_cells, 1, 1],
+                    command_encoder=command_encoder,
+                    velocities_in=srcV, velocities_out=dstV,
+                    density_in=srcD, density_out=dstD,
+                    old_density= old_density,
+                    divergence=d,
+                    pressure_in=srcPres,
+                    pressure_out=dstPres,
+                    spacing=spy.float3(fluid['spacing']),
+                    grid_size=spy.int3(fluid['fluid_grid_size']),
+                    num_particles=num_fluid_cells)
+                command_encoder.global_barrier()
+                srcD, dstD = dstD, srcD
+                srcPres, dstPres = dstPres, srcPres
+            fluid_density, scratch_density = srcD, dstD
+
+            # Update velocity
+            update.kernel.dispatch(
+                thread_count=[num_fluid_cells, 1, 1],
+                command_encoder=command_encoder,
+                velocities=fluid_velocities, old_velocities=old_velocities,
+                density=fluid_density, old_density=old_density,
+                pressure=srcPres,
+                spacing=spy.float3(fluid['spacing']),
+                grid_size=spy.int3(fluid['fluid_grid_size']),
+                num_particles=num_fluid_cells, dt=dt)
+            command_encoder.global_barrier()
+
+            wind.kernel.dispatch(
+                thread_count=[num_particles, 1, 1],
+                command_encoder=command_encoder,
+                positions=app.positions,
+                velocities=app.velocities,
+                inv_masses=app.inv_masses,
+                fluid_velocities=fluid_velocities,
+                room_size=spy.float3(fluid['room_size']),
+                spacing=spy.float3(fluid['spacing']),
+                grid_size=spy.int3(fluid['fluid_grid_size']),
+                num_particles=num_particles,
+                dt=dt)
+            command_encoder.global_barrier()
+
+            cloth_predict.kernel.dispatch(
+                thread_count=[num_particles, 1, 1],
+                command_encoder=command_encoder,
+                positions=app.positions,
+                old_positions=old_positions,
+                velocities=app.velocities,
+                inv_masses=app.inv_masses,
+                num_particles=num_particles, dt=dt)
+            command_encoder.global_barrier()
+
+            src, dst = app.positions, scratch_positions
+            for _ in range(iterations):
+                cloth_project.kernel.dispatch(
+                    thread_count=[num_particles, 1, 1],
+                    command_encoder=command_encoder,
+                    positions_in=src, positions_out=dst,
+                    inv_masses=app.inv_masses,
+                    grid_size=spy.int2(scene['cloth_grid_size']),
+                    spacing=scene['spacing'])
+                command_encoder.global_barrier()
+                src, dst = dst, src
+
+            app.positions, scratch_positions = src, dst
+
+            cloth_update.kernel.dispatch(
+                thread_count=[num_particles, 1, 1],
+                command_encoder=command_encoder,
+                positions=app.positions,
+                old_positions=old_positions,
+                velocities=app.velocities,
+                inv_masses=app.inv_masses,
+                num_particles=num_particles, dt=dt)
+            command_encoder.global_barrier()
+
+    run_hw4(app, step, args)
 def hw4_3(args):
     # 4.3: position-based dynamics cloth
 

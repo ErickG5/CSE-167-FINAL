@@ -130,7 +130,8 @@ if __name__ == "__main__":
         ("4_5", hw4.hw4_5),
         ("4_6", hw4.hw4_6),
         ("final1", hw4.final1),
-        ("final3D", hw4.final3D)
+        ("final3D", hw4.final3D),
+        ("wind_cloth", hw4.wind_cloth),
     ]:
         p = subparsers.add_parser(part)
         p.add_argument('scene')
