@@ -99,6 +99,9 @@ void compute_main(uint2 tid : SV_DispatchThreadID,
                   StructuredBuffer<uint3> triangles,
                   StructuredBuffer<BVHNode> bvh_nodes,
                   StructuredBuffer<PointLight> lights,
+                  StructuredBuffer<float3> cloth_pos,
+                  StructuredBuffer<uint3> cloth_tri,
+                  uniform uint num_cloth_tri, 
                   uniform int num_lights,
                   uniform int max_depth,
                   RWTexture2D<float4> image,
@@ -233,6 +236,20 @@ void compute_main(uint2 tid : SV_DispatchThreadID,
                         
                     }
                 }
+                int clothHit = -1;
+                float3 barys;
+                float tcloth;
+                for (uint i = 0; i < num_cloth_tri; i++) {
+                    float3 corner1 = cloth_pos[cloth_tri[i].x];
+                    float3 corner2 = cloth_pos[cloth_tri[i].y];
+                    float3 corner3 = cloth_pos[cloth_tri[i].z];
+                    bool intersect = intersect_tri(corner1, corner2, corner3, originToWorld, directionToWorld, EPSILON, closeT, barys, tcloth);
+                    if (intersect && tcloth < closeT) {
+                        closeT = tcloth;
+                        closestIndex = -3;
+                        clothHit = int(i);
+                    }
+                }
                 float waterLevel = -1.0;
                 float tLake = 0.0;
                 if (abs(directionToWorld.y) > 0.00001) {
@@ -248,6 +265,28 @@ void compute_main(uint2 tid : SV_DispatchThreadID,
                 }
                 if (closestIndex == -1) {
                     color += sky(directionToWorld) * throughput;
+                    break;
+                }
+
+                if (closestIndex == -3) {
+                    float3 hitPoint = originToWorld + closeT * directionToWorld;
+                    float3 corner1 = cloth_pos[cloth_tri[clothHit].x];
+                    float3 corner2 = cloth_pos[cloth_tri[clothHit].y];
+                    float3 corner3 = cloth_pos[cloth_tri[clothHit].z];
+                    float3 clothNorm = normalize(cross(corner2 - corner1, corner3 - corner1));
+                    if (dot(clothNorm, directionToWorld) > 0) {
+                        clothNorm = -clothNorm;
+                    }
+                    float3 contribution = float3(0, 0, 0);
+                    for (int j = 0; j < num_lights; j++) {
+                        float3 toLight = lights[j].position - hitPoint;
+                        float3 lightDir = normalize(toLight);
+                        float cosine = max(dot(clothNorm, lightDir), 0.0);
+                        float sqrDist = dot(toLight, toLight);
+                        contribution += float3(0.55, 0.12, 0.1) * lights[j].intensity * cosine / sqrDist;
+
+                    }   
+                    color += throughput * contribution;
                     break;
                 }
 
@@ -268,6 +307,8 @@ void compute_main(uint2 tid : SV_DispatchThreadID,
                     directionToWorld = reflect(directionToWorld, normLake);
                     continue;
                 }
+
+
 
                 float3 hitPoint = originToObjectFinal + (closeT * directionToObjectFinal);
                 //so once it hits the untransformed object, that hitpoint doesn't tell us where to render it on the screen so we need to change it back
