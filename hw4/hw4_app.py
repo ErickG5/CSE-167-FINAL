@@ -163,23 +163,24 @@ class HW4App:
         self.positions = buffer.structured_typed_buffer_from_numpy(
             self.device, host_positions, 'float3'
         )
+        # Initialize velocities
         if 'velocities' in scene:
-            host_velocities = np.ascontiguousarray(
-                scene['velocities'], dtype=np.float32)
-            self.velocities = buffer.structured_typed_buffer_from_numpy(
-                self.device, host_velocities, 'float3'
-            )
+            host_velocities = np.ascontiguousarray(scene['velocities'], dtype=np.float32)
         else:
-            # Initialize the velocities to zero
-            self.velocities = buffer.structured_typed_buffer_from_numpy(
-                self.device, np.zeros_like(host_positions), 'float3'
-            )
+            host_velocities = np.zeros_like(host_positions)
+
+        self.velocities = buffer.structured_typed_buffer_from_numpy(self.device, host_velocities, 'float3')
+        self.use_density_colors = int('density' in scene)
+        # Initialize density
+        if 'density' in scene:
+            host_density = np.ascontiguousarray(scene['density'], dtype=np.float32)
+        else:
+            host_density = np.full_like(host_positions, 0.3)
+
+        self.density = buffer.structured_typed_buffer_from_numpy(self.device, host_density, 'float3')
         if 'inv_masses' in scene:
-            host_inv_masses = np.ascontiguousarray(
-                scene['inv_masses'], dtype=np.float32)
-            self.inv_masses = buffer.structured_typed_buffer_from_numpy(
-                self.device, host_inv_masses, 'float3'
-            )
+            host_inv_masses = np.ascontiguousarray(scene['inv_masses'], dtype=np.float32)
+            self.inv_masses = buffer.structured_typed_buffer_from_numpy(self.device, host_inv_masses, 'float3')
         else:
             # Initialize the masses to 1
             self.inv_masses = buffer.structured_typed_buffer_from_numpy(
@@ -369,6 +370,9 @@ class HW4App:
             cursor = bind(self.cloth_pipeline)
             cursor.find_field('positions').write(self.positions)
             cursor.find_field('triangles').write(self.triangles)
+            #added density
+            cursor.find_field('density').write(self.density)
+            cursor.find_field('use_density_colors').write(self.use_density_colors)
             cursor.find_field('cloth_grid_width').write(self.cloth_grid_size[0])
             cursor.find_field('cloth_grid_height').write(self.cloth_grid_size[1])
             render_pass.draw(spy.DrawArguments({
@@ -389,6 +393,8 @@ class HW4App:
         if self.particle_pipeline is not None:
             cursor = bind(self.particle_pipeline)
             cursor.find_field('positions').write(self.positions)
+            cursor.find_field('density').write(self.density) 
+            cursor.find_field('use_density_colors').write(self.use_density_colors)
             cursor.find_field('viewport_size').write(spy.float2(width, height))
             cursor.find_field('particle_radius').write(particle_radius)
             render_pass.draw(spy.DrawArguments({

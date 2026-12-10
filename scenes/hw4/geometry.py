@@ -54,3 +54,23 @@ def make_rope(anchor, attach, attach_id, start_id,
     rest_lengths = np.full(segments, segment_length, dtype=np.float32)
 
     return positions.astype(np.float32), edges, rest_lengths
+
+#the n variables is the grid size and the s variables are the actual size of the box
+def make_fluid_box(nx,ny,nz,sx,sy,sz):
+    #these define the actual dimensions of each cell
+    dx =sx/nx
+    dy =sy/ny
+    dz =sz/nz
+
+    #stores everything basically
+    positions = np.empty((nz, ny, nx, 3), dtype=np.float32)
+
+    for z in range(nz):
+        for y in range(ny):
+            for x in range(nx):
+                #places the point in the center of each cell
+                #-sx/2 moves you to the left side of the box assuming its centered around 0
+                #then its x * dx because you are multiplying dx the dimension of the cell by x value
+                #the +0.5 moves you halfway into the cell
+                positions[z,y,x] =(-sx /2 + (x + 0.5) * dx,-sy /2 + (y + 0.5) * dy,-sz /2 + (z + 0.5) *dz)
+    return (np.ascontiguousarray(positions.reshape(-1,3)),dx,dy,dz)
