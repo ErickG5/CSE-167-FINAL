@@ -1,4 +1,5 @@
 StructuredBuffer<float3> positions;
+StructuredBuffer<float3> density;
 StructuredBuffer<uint2> edges;
 StructuredBuffer<uint3> triangles;
 StructuredBuffer<float3> static_positions;
@@ -13,6 +14,7 @@ uniform int cloth_grid_height;
 struct ParticleOutput {
     float4 position : SV_Position;
     float2 disk_xy : TEXCOORD0;
+    float3 color : TEXCOORD1;
 };
 
 [shader("vertex")]
@@ -33,18 +35,21 @@ ParticleOutput particle_vertex_main(uint vid : SV_VertexID,
     ParticleOutput output;
     output.position = clip;
     output.disk_xy = offset;
+    output.color = density[iid];
     return output;
 }
 
+
 [shader("fragment")]
 float4 particle_fragment_main(ParticleOutput input) : SV_Target {
-    if (dot(input.disk_xy, input.disk_xy) > 1.0) {
-        // Hit the quad but didn't hit the disk
+    if(dot(input.disk_xy, input.disk_xy) > 1.0){
         discard;
     }
-    return float4(0.99, 0.15, 0.15, 1.0);
+    if(length(input.color) < 0.01){
+        discard;
+    }
+    return float4(input.color * 3.0, 1.0);
 }
-
 struct LineOutput {
     float4 position : SV_Position;
 };
@@ -99,7 +104,11 @@ SurfaceOutput cloth_vertex_main(uint vid : SV_VertexID) {
     SurfaceOutput output;
     output.position = mul(MVP, float4(p, 1.0));
     output.normal = n;
-    output.albedo = float3(0.25, 0.8, 0.8);
+    //multiplying by 3 makes smoke brighter
+    //this alloso allows us to give the density different colors
+    //we are kind of abusing the fact that this software uses the vertices to set the color of the triangle
+    //by setting the color equal to the density we can cause it to simulate differnt colors and show how they blend together
+    output.albedo = density[pid] *3;
     return output;
 }
 
