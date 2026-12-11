@@ -16,10 +16,13 @@ from hw4 import bvh
 from hw4 import record
 import imageio.v2 as imageio
 from pathlib import Path
+from final.fluid_sim import make_flag_wind, initialize_fluid
 
 
 def final_lake(args):
     slang_device = spy.create_device()
+    fluid = make_flag_wind()
+    begin_fluid_frame, step_fluid = initialize_fluid(slang_device, fluid)
 
     compute_shader = device.load_compute_shader(
         slang_device, 'final/lake_tracer.slang')
@@ -32,7 +35,13 @@ def final_lake(args):
     
     nx, ny = 8, 12
 
-    pole_x, pole_top, pole_z = -2.1, 1.108, 0.2
+    poles = [
+        (-2.1, 1.108, 0.2),
+        (2.2, 1.114, 0.5),
+        (-1.55, 1.045, -1.15),
+        (1.65, 1.065, -0.85),
+    ]
+
     height, width = 0.7, 1.1
 
     dx_down = height / (nx - 1)
@@ -40,37 +49,36 @@ def final_lake(args):
 
     cloth_positions = []
     inv_masses = []
-
-    for gy in range(ny):
-        for gx in range(nx):
-            cloth_positions.append([
-                pole_x + gy * dy_out,
-                pole_top - gx * dx_down,
-                pole_z
-            ])
-
-            # Pin the entire edge attached to the pole
-            inv_masses.append(0.0 if gy == 0 else 1.0)
-
     cloth_triangles = []
 
-    for gy in range(ny - 1):
-        for gx in range(nx - 1):
-            i = gx + gy * nx
+    for pole_x, pole_top, pole_z in poles:
+        offset = len(cloth_positions)
 
-            a = i
-            b = i + 1
-            c = i + nx
-            d = i + nx + 1
+        for gy in range(ny):
+            for gx in range(nx):
+                cloth_positions.append([
+                    pole_x + gy * dy_out,
+                    pole_top - gx * dx_down,
+                    pole_z
+                ])
 
-            cloth_triangles.append([a, b, d])
-            cloth_triangles.append([a, d, c])
+                inv_masses.append(0.0 if gy == 0 else 1.0)
+
+        for gy in range(ny - 1):
+            for gx in range(nx - 1):
+                a = offset + gx + gy * nx
+                b = a + 1
+                c = a + nx
+                d = c + 1
+
+                cloth_triangles.append([a, b, d])
+                cloth_triangles.append([a, d, c])
 
     cloth_positions = np.array(cloth_positions, dtype=np.float32)
     cloth_triangles = np.array(cloth_triangles, dtype=np.uint32)
     inv_masses = np.array(inv_masses, dtype=np.float32)
 
-    num_particles = nx * ny
+    num_particles = len(cloth_positions)
     num_cloth_tri = len(cloth_triangles)
 
     cloth_pos = buffer.structured_typed_buffer_from_numpy(
@@ -97,13 +105,13 @@ def final_lake(args):
 
     predict = device.load_compute_shader(
         slang_device,
-        'final/cloth.slang',
+        'hw4/hw4_2.slang',
         'predict'
     )
 
     project = device.load_compute_shader(
         slang_device,
-        'hw4/hw4_3.slang',
+        'final/cloth_constraints.slang',
         'project_constraints'
     )
 
@@ -129,7 +137,19 @@ def final_lake(args):
     def step_cloth(command_encoder):
         nonlocal cloth_pos, scratch_positions, sim_time, dt
 
+        pressure_buffers = begin_fluid_frame()
+
         for _ in range(substeps):
+            step_fluid(
+                command_encoder,
+                dt,
+                cloth_pos,
+                cloth_velocities,
+                cloth_inv_masses,
+                num_particles,
+                pressure_buffers
+            )
+
             predict.kernel.dispatch(
                 thread_count=[num_particles, 1, 1],
                 command_encoder=command_encoder,
@@ -138,10 +158,10 @@ def final_lake(args):
                 velocities=cloth_velocities,
                 inv_masses=cloth_inv_masses,
                 num_particles=num_particles,
-                dt=dt,
-                time=sim_time
+                dt=dt
             )
-            sim_time+=dt
+            sim_time += dt
+            
             command_encoder.global_barrier()
 
             src = cloth_pos
@@ -155,7 +175,8 @@ def final_lake(args):
                     positions_out=dst,
                     inv_masses=cloth_inv_masses,
                     grid_size=grid_size,
-                    spacing=spacing
+                    spacing=spacing,
+                    num_particles=num_particles
                 )
 
                 command_encoder.global_barrier()
