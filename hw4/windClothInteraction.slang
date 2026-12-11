@@ -116,3 +116,39 @@ void sustain_wind(
 
     fluid_velocities[tid] +=(target - fluid_velocities[tid])* saturate(8.0 * dt);
 }
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void sustain_flag_wind(
+    uint tid : SV_DispatchThreadID,
+    RWStructuredBuffer<float3> fluid_velocities,
+    StructuredBuffer<float3> target_velocities,
+    uniform uint num_particles,
+    uniform float dt,
+    uniform float time,
+    uniform int3 grid_size) {
+
+    if(tid >= num_particles){
+        return;
+    }
+
+    int index = int(tid);
+
+    float x = float(index % grid_size.x) / float(grid_size.x - 1);
+    float y = float((index / grid_size.x) % grid_size.y)/ float(grid_size.y - 1);
+    float z = float(index / (grid_size.x * grid_size.y)) / float(grid_size.z - 1);
+
+    float gust = 1.0+ 0.25 * sin(9.0 * x - 1.7 * time)+ 0.15 * sin(13.0 * x - 3.1 * time);
+
+    float3 target = target_velocities[tid] * gust;
+
+    //lateral disturbance
+    target.z += 1.7 * sin(14.0 * x - 3.7 * time);
+    target.z += 0.65 * sin(23.0 * x - 6.1 * time + 5.0 * y);
+
+    //vertical distrubances
+    target.y += 0.8 * sin(11.0 * x - 2.3 * time + 3.0 * z);
+    target.y += 0.45 * sin(19.0 * x - 4.9 * time);
+
+    fluid_velocities[tid] +=(target - fluid_velocities[tid])* saturate(8.0 * dt);
+}

@@ -76,8 +76,7 @@ def initialize_fluid(slang_device, fluid, iterations=10):
 
     wind = device.load_compute_shader(
         slang_device, 'hw4/windClothInteraction.slang', 'apply_wind')
-    sustain_wind = device.load_compute_shader(
-        slang_device, 'hw4/windClothInteraction.slang', 'sustain_wind')
+    sustain_wind = device.load_compute_shader(slang_device, 'hw4/windClothInteraction.slang', 'sustain_flag_wind')
 
     simulation_time = 0.0
 
