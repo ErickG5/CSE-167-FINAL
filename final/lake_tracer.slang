@@ -258,7 +258,7 @@ void compute_main(uint2 tid : SV_DispatchThreadID,
                 float3 hitLake = 0.0;
                 if (tLake > EPSILON && tLake < closeT) {
                     hitLake = originToWorld + (tLake * directionToWorld);
-                    if (-20 < hitLake.x && hitLake.x < 20 && -45 < hitLake.z && hitLake.z < 2) {
+                    if (-40 < hitLake.x && hitLake.x < 40 && -55 < hitLake.z && hitLake.z < 2) {
                         closeT = tLake;
                         closestIndex = -2;
                     }
@@ -342,6 +342,9 @@ void compute_main(uint2 tid : SV_DispatchThreadID,
                     float3 combination = material * lightColor * cosine / sqrDist;
                     bool blocked = false;
                     for (int k = 0; k < num_shapes; k++) {
+                        if(j == 1 && shapes[k].type == 1 && shapes[k].index == 1){
+                            continue;
+                        }
                         if(shapes[k].type == 0){
                             float3 sphereCenter = spheres[shapes[k].index].center;
                             float sphereRadius = spheres[shapes[k].index].radius;

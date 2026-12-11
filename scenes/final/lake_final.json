@@ -7,7 +7,7 @@
   "max_depth": 4,
   "duration": 10.0,
   "camera": {
-    "fov_x": 80.0,
+    "fov_x": 65.0,
     "transform_keyframes": [
       {
         "time": 0.0,
